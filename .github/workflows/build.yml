@@ -132,7 +132,7 @@ jobs:
           s = mmio.read_text()
 
           replacements = {
-              "0x17aa": ("0x103c", 1),
+              "0x17aa": ("0x103c", 2),
               "0x3b1e": ("0x8c30", 2),
               'dataU32(svc, "revision-id") == 3':
                   ('dataU32(svc, "revision-id") == 0x0b', 1),
