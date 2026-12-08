@@ -155,18 +155,38 @@ jobs:
           grep -n -E 'subsystem-(vendor-)?id|revision-id' src/Rembrandt660M/mmio.cpp
 
 
+
       - name: Compile and verify kext
         run: |
           set -euo pipefail
 
+          mkdir -p "$RUNNER_TEMP/clang-wrapper"
+
+          cat > "$RUNNER_TEMP/clang-wrapper/clang++" <<'SH'
+          #!/bin/bash
+          RESOURCE_DIR=$(/usr/bin/clang -print-resource-dir)
+          exec /usr/bin/clang++ -I"$RESOURCE_DIR/include" "$@"
+          SH
+
+          cat > "$RUNNER_TEMP/clang-wrapper/clang" <<'SH'
+          #!/bin/bash
+          RESOURCE_DIR=$(/usr/bin/clang -print-resource-dir)
+          exec /usr/bin/clang -I"$RESOURCE_DIR/include" "$@"
+          SH
+
+          chmod +x "$RUNNER_TEMP/clang-wrapper/clang++"
+          chmod +x "$RUNNER_TEMP/clang-wrapper/clang"
+
+          export PATH="$RUNNER_TEMP/clang-wrapper:/Library/Developer/CommandLineTools/usr/bin:$PATH"
+
           cd src/Rembrandt660M
-          export PATH="/Library/Developer/CommandLineTools/usr/bin:$PATH"
 
           make firmware
           make
           make check
 
           ls -lah Rembrandt660M.kext
+
 
       - name: Upload compiled kext
         uses: actions/upload-artifact@v4
