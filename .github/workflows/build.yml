@@ -15,7 +15,9 @@ jobs:
 
       - name: Clone MacKernelSDK
         run: |
+         mkdir -p deps
           git clone https://github.com/acidanthera/MacKernelSDK.git deps/MacKernelSDK
+          ls deps/MacKernelSDK/Headers
 
 
       - name: Download private KDK from Google Drive
