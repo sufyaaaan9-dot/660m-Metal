@@ -156,36 +156,46 @@ jobs:
 
 
 
+
       - name: Compile and verify kext
         run: |
           set -euo pipefail
+
+          KERNEL_HEADERS="$(xcrun --sdk macosx --show-sdk-path)/System/Library/Frameworks/Kernel.framework/Headers"
+
+          if [ ! -f "$KERNEL_HEADERS/libkern/libkern.h" ]; then
+            echo "Kernel framework headers are missing."
+            find "$(xcrun --sdk macosx --show-sdk-path)/System/Library/Frameworks" -maxdepth 4 -name libkern.h
+            exit 1
+          fi
 
           mkdir -p "$RUNNER_TEMP/clang-wrapper"
 
           cat > "$RUNNER_TEMP/clang-wrapper/clang++" <<'SH'
           #!/bin/bash
-          RESOURCE_DIR=$(/usr/bin/clang -print-resource-dir)
-          exec /usr/bin/clang++ -I"$RESOURCE_DIR/include" "$@"
+          SDK="$(xcrun --sdk macosx --show-sdk-path)"
+          RESOURCE="$(/usr/bin/clang -print-resource-dir)"
+          exec /usr/bin/clang++ -I"$RESOURCE/include" -I"$SDK/System/Library/Frameworks/Kernel.framework/Headers" "$@"
           SH
 
           cat > "$RUNNER_TEMP/clang-wrapper/clang" <<'SH'
           #!/bin/bash
-          RESOURCE_DIR=$(/usr/bin/clang -print-resource-dir)
-          exec /usr/bin/clang -I"$RESOURCE_DIR/include" "$@"
+          SDK="$(xcrun --sdk macosx --show-sdk-path)"
+          RESOURCE="$(/usr/bin/clang -print-resource-dir)"
+          exec /usr/bin/clang -I"$RESOURCE/include" -I"$SDK/System/Library/Frameworks/Kernel.framework/Headers" "$@"
           SH
 
-          chmod +x "$RUNNER_TEMP/clang-wrapper/clang++"
-          chmod +x "$RUNNER_TEMP/clang-wrapper/clang"
+          chmod +x "$RUNNER_TEMP/clang-wrapper/"*
 
-          export PATH="$RUNNER_TEMP/clang-wrapper:/Library/Developer/CommandLineTools/usr/bin:$PATH"
+          export PATH="$RUNNER_TEMP/clang-wrapper:/usr/bin:$PATH"
 
           cd src/Rembrandt660M
-
           make firmware
           make
           make check
 
           ls -lah Rembrandt660M.kext
+
 
 
       - name: Upload compiled kext
