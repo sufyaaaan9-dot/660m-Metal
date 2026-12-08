@@ -1,26 +1,181 @@
-name: Build Rembrandt660M
+
+name: Build HP Victus Rembrandt660M
 
 on:
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: macos-15-intel
+    timeout-minutes: 90
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install tools
+      - name: Download private KDK from Google Drive
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          KDK_DRIVE_FILE_ID: ${{ secrets.KDK_DRIVE_FILE_ID }}
         run: |
-          xcode-select -p
-          git --version
-          python3 --version
+          set -euo pipefail
 
-      - name: Clone MacKernelSDK
-        run: |
-          git clone https://github.com/acidanthera/MacKernelSDK.git deps/MacKernelSDK
+          test -n "$GOOGLE_SERVICE_ACCOUNT_JSON"
+          test -n "$KDK_DRIVE_FILE_ID"
 
-      - name: Check build requirements
+          printf '%s' "$GOOGLE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/gcp-sa.json"
+
+          python3 -m venv "$RUNNER_TEMP/gdrive-venv"
+          source "$RUNNER_TEMP/gdrive-venv/bin/activate"
+          pip install google-api-python-client google-auth
+
+          python - <<'PY'
+          import os
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+          from googleapiclient.http import MediaIoBaseDownload
+
+          credentials = service_account.Credentials.from_service_account_file(
+              os.path.join(os.environ["RUNNER_TEMP"], "gcp-sa.json"),
+              scopes=["https://www.googleapis.com/auth/drive.readonly"]
+          )
+
+          drive = build("drive", "v3", credentials=credentials,
+                        cache_discovery=False)
+
+          request = drive.files().get_media(
+              fileId=os.environ["KDK_DRIVE_FILE_ID"]
+          )
+
+          destination = os.path.join(os.environ["RUNNER_TEMP"], "KDK.dmg")
+          with open(destination, "wb") as output:
+              downloader = MediaIoBaseDownload(output, request)
+              done = False
+              while not done:
+                  status, done = downloader.next_chunk()
+                  if status:
+                      print(f"Download: {int(status.progress() * 100)}%")
+
+          print("KDK download completed.")
+          PY
+
+          rm -f "$RUNNER_TEMP/gcp-sa.json"
+
+      - name: Install KDK
         run: |
-          ls
-          ls build
-          ls src/Rembrandt660M
+          set -euo pipefail
+
+          mkdir -p "$RUNNER_TEMP/kdk_mount"
+
+          hdiutil attach -nobrowse -readonly \
+            -mountpoint "$RUNNER_TEMP/kdk_mount" \
+            "$RUNNER_TEMP/KDK.dmg"
+
+          PKG="$(find "$RUNNER_TEMP/kdk_mount" \
+            -maxdepth 4 -name '*.pkg' -print -quit)"
+
+          if [ -z "$PKG" ]; then
+            echo "No installer package found inside the KDK DMG."
+            find "$RUNNER_TEMP/kdk_mount" -maxdepth 4 -print
+            exit 1
+          fi
+
+          sudo installer -pkg "$PKG" -target /
+
+          hdiutil detach "$RUNNER_TEMP/kdk_mount"
+
+          test -d /Library/Developer/KDKs/KDK_26.7_25G229.kdk
+
+      - name: Download required AMD firmware
+        run: |
+          set -euo pipefail
+
+          mkdir -p deps/yellow_carp_fw
+
+          for f in me pfp ce mec mec2 rlc sdma toc dmcub vcn; do
+            curl -fL --retry 3 \
+              "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/amdgpu/yellow_carp_${f}.bin?h=20261019" \
+              -o "deps/yellow_carp_fw/yellow_carp_${f}.bin"
+
+            test -s "deps/yellow_carp_fw/yellow_carp_${f}.bin"
+          done
+
+      - name: Apply HP Victus hardware values
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          header = Path("src/Rembrandt660M/vbios_augment.hpp")
+          s = header.read_text()
+
+          pattern = (
+              r"constexpr size_t kRawLen = .*?;\n"
+              r"constexpr size_t kOutLen = .*?;\n"
+              r"constexpr uint64_t kRawFnv = .*?;\n"
+              r"constexpr uint64_t kOutFnv = .*?;\n"
+              r"constexpr uint32_t kVramMb = .*?;"
+          )
+
+          replacement = """constexpr size_t kRawLen = 0xAE00;
+          constexpr size_t kOutLen = 0xB600;
+          constexpr uint64_t kRawFnv = 0x4ccd4ef7812f7adbULL;
+          constexpr uint64_t kOutFnv = 0x3f0f5af44de8f105ULL;
+          constexpr uint32_t kVramMb = 512, kBusWidth = 128;"""
+
+          s, count = re.subn(pattern, replacement, s, count=1)
+          if count != 1:
+              raise SystemExit("Could not safely update VBIOS constants.")
+
+          header.write_text(s)
+
+          mmio = Path("src/Rembrandt660M/mmio.cpp")
+          s = mmio.read_text()
+
+          replacements = [
+              ("0x17aa", "0x103c"),
+              ("0x3b1e", "0x8c30"),
+              ('dataU32(svc, "revision-id") == 3',
+               'dataU32(svc, "revision-id") == 0x0b')
+          ]
+
+          for old, new in replacements:
+              count = s.count(old)
+              if count != 2:
+                  raise SystemExit(
+                      f"Expected 2 occurrences of {old}, found {count}."
+                  )
+              s = s.replace(old, new)
+
+          mmio.write_text(s)
+          print("Applied HP subsystem 103c:8c30, revision 0b.")
+          PY
+
+          grep -n "kRawFnv\|kOutFnv\|kVramMb" \
+            src/Rembrandt660M/vbios_augment.hpp
+
+          grep -n -E 'subsystem-vendor-id|subsystem-id|revision-id' \
+            src/Rembrandt660M/mmio.cpp
+
+      - name: Compile and verify kext
+        run: |
+          set -euo pipefail
+
+          cd src/Rembrandt660M
+          export PATH="/Library/Developer/CommandLineTools/usr/bin:$PATH"
+
+          make firmware
+          make
+          make check
+
+          ls -lah Rembrandt660M.kext
+
+      - name: Upload compiled kext
+        uses: actions/upload-artifact@v4
+        with:
+          name: HP-Victus-Rembrandt660M
+          path: src/Rembrandt660M/Rembrandt660M.kext
+          if-no-files-found: error
+          retention-days: 7
