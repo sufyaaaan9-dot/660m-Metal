@@ -15,10 +15,9 @@ jobs:
 
       - name: Clone MacKernelSDK
         run: |
-         mkdir -p deps
+          mkdir -p deps
           git clone https://github.com/acidanthera/MacKernelSDK.git deps/MacKernelSDK
           ls deps/MacKernelSDK/Headers
-
 
       - name: Download private KDK from Google Drive
         env:
@@ -168,6 +167,11 @@ jobs:
           echo "Checking MacKernelSDK..."
           find deps/MacKernelSDK -name kern_version.hpp -o -name kern_config.hpp
           grep -R "__ACIDANTHERA_MAC_SDK" deps/MacKernelSDK
+
+      - name: Install LLVM
+        run: |
+          brew install llvm
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
           
       - name: Compile and verify kext
         run: |
