@@ -13,6 +13,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Clone MacKernelSDK
+        run: |
+          git clone https://github.com/acidanthera/MacKernelSDK.git deps/MacKernelSDK
+
+
       - name: Download private KDK from Google Drive
         env:
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
@@ -156,7 +161,12 @@ jobs:
 
 
 
-
+      - name: Check MacKernelSDK marker
+        run: |
+          echo "Checking MacKernelSDK..."
+          find deps/MacKernelSDK -name kern_version.hpp -o -name kern_config.hpp
+          grep -R "__ACIDANTHERA_MAC_SDK" deps/MacKernelSDK
+          
       - name: Compile and verify kext
         run: |
           set -euo pipefail
