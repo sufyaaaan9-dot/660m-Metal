@@ -100,6 +100,7 @@ jobs:
             test -s "deps/yellow_carp_fw/yellow_carp_${f}.bin"
           done
 
+
       - name: Apply HP Victus hardware values
         run: |
           set -euo pipefail
@@ -111,53 +112,48 @@ jobs:
           header = Path("src/Rembrandt660M/vbios_augment.hpp")
           s = header.read_text()
 
-          pattern = (
-              r"constexpr size_t kRawLen = .*?;\n"
-              r"constexpr size_t kOutLen = .*?;\n"
-              r"constexpr uint64_t kRawFnv = .*?;\n"
-              r"constexpr uint64_t kOutFnv = .*?;\n"
-              r"constexpr uint32_t kVramMb = .*?;"
-          )
+          updates = {
+              "kRawLen": "constexpr size_t kRawLen = 0xAE00;",
+              "kOutLen": "constexpr size_t kOutLen = 0xB600;",
+              "kRawFnv": "constexpr uint64_t kRawFnv = 0x4ccd4ef7812f7adbULL;",
+              "kOutFnv": "constexpr uint64_t kOutFnv = 0x3f0f5af44de8f105ULL;",
+              "kVramMb": "constexpr uint32_t kVramMb = 512, kBusWidth = 128;"
+          }
 
-          replacement = """constexpr size_t kRawLen = 0xAE00;
-          constexpr size_t kOutLen = 0xB600;
-          constexpr uint64_t kRawFnv = 0x4ccd4ef7812f7adbULL;
-          constexpr uint64_t kOutFnv = 0x3f0f5af44de8f105ULL;
-          constexpr uint32_t kVramMb = 512, kBusWidth = 128;"""
-
-          s, count = re.subn(pattern, replacement, s, count=1)
-          if count != 1:
-              raise SystemExit("Could not safely update VBIOS constants.")
+          for name, replacement in updates.items():
+              pattern = rf"(?m)^[ \t]*constexpr [^\r\n]*\b{name}\s*=.*$"
+              s, count = re.subn(pattern, replacement, s)
+              if count != 1:
+                  raise SystemExit(f"{name}: expected 1 line, found {count}")
 
           header.write_text(s)
 
           mmio = Path("src/Rembrandt660M/mmio.cpp")
           s = mmio.read_text()
 
-          replacements = [
-              ("0x17aa", "0x103c"),
-              ("0x3b1e", "0x8c30"),
-              ('dataU32(svc, "revision-id") == 3',
-               'dataU32(svc, "revision-id") == 0x0b')
-          ]
+          replacements = {
+              "0x17aa": ("0x103c", 1),
+              "0x3b1e": ("0x8c30", 2),
+              'dataU32(svc, "revision-id") == 3':
+                  ('dataU32(svc, "revision-id") == 0x0b', 1),
+              'dataU32(svc,"revision-id") != 3':
+                  ('dataU32(svc,"revision-id") != 0x0b', 1)
+          }
 
-          for old, new in replacements:
+          for old, (new, expected) in replacements.items():
               count = s.count(old)
-              if count != 2:
-                  raise SystemExit(
-                      f"Expected 2 occurrences of {old}, found {count}."
-                  )
+              if count != expected:
+                  raise SystemExit(f"{old}: expected {expected}, found {count}")
               s = s.replace(old, new)
 
           mmio.write_text(s)
-          print("Applied HP subsystem 103c:8c30, revision 0b.")
+
+          print("HP hardware values applied.")
           PY
 
-          grep -n "kRawFnv\|kOutFnv\|kVramMb" \
-            src/Rembrandt660M/vbios_augment.hpp
+          grep -n -E 'kRawLen|kOutLen|kRawFnv|kOutFnv|kVramMb' src/Rembrandt660M/vbios_augment.hpp
+          grep -n -E 'subsystem-(vendor-)?id|revision-id' src/Rembrandt660M/mmio.cpp
 
-          grep -n -E 'subsystem-vendor-id|subsystem-id|revision-id' \
-            src/Rembrandt660M/mmio.cpp
 
       - name: Compile and verify kext
         run: |
