@@ -1,9 +1,7 @@
-
 name: Build Rembrandt660M
 
 on:
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: macos-15-intel
