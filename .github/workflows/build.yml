@@ -187,14 +187,20 @@ jobs:
           #!/bin/bash
           SDK="$(xcrun --sdk macosx --show-sdk-path)"
           RESOURCE="$(/usr/bin/clang -print-resource-dir)"
-          exec /usr/bin/clang++ -I"$RESOURCE/include" -I"$SDK/System/Library/Frameworks/Kernel.framework/Headers" "$@"
+          exec /usr/bin/clang++ \
+            -include "$GITHUB_WORKSPACE/deps/MacKernelSDK/Headers/Availability.h" \
+            -I"$RESOURCE/include" \
+            -I"$SDK/System/Library/Frameworks/Kernel.framework/Headers" "$@"
           SH
 
           cat > "$RUNNER_TEMP/clang-wrapper/clang" <<'SH'
           #!/bin/bash
           SDK="$(xcrun --sdk macosx --show-sdk-path)"
           RESOURCE="$(/usr/bin/clang -print-resource-dir)"
-          exec /usr/bin/clang -I"$RESOURCE/include" -I"$SDK/System/Library/Frameworks/Kernel.framework/Headers" "$@"
+          exec /usr/bin/clang \
+            -include "$GITHUB_WORKSPACE/deps/MacKernelSDK/Headers/Availability.h" \
+            -I"$RESOURCE/include" \
+            -I"$SDK/System/Library/Frameworks/Kernel.framework/Headers" "$@"
           SH
 
           chmod +x "$RUNNER_TEMP/clang-wrapper/"*
